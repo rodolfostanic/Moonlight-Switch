@@ -687,6 +687,31 @@ else()
     target_link_libraries(${PROJECT_NAME} PRIVATE CURL::libcurl)
 endif ()
 
+# Disable moonlight-common-c's Switch core-pinning hints (ca248e4) on Switch 1:
+# pinning AudioRecv to core 0 (shared with the priority 0x20 UI loop) and
+# AudioDec to core 1 (shared with VideoRecv) causes choppy audio on Switch 1.
+# Done via a generated copy so the external submodule stays clean.
+if (PLATFORM_SWITCH AND NOT PLATFORM_SWITCH2 AND TARGET moonlight-common-c)
+    set(_mcc_src_dir "${CMAKE_CURRENT_SOURCE_DIR}/extern/moonlight-common-c")
+    set(_mcc_platform_src "${_mcc_src_dir}/src/PlatformStuff.c")
+    set(_mcc_platform_patched "${CMAKE_CURRENT_BINARY_DIR}/moonlight_common_c_PlatformStuff_switch1.c")
+    file(READ "${_mcc_platform_src}" _mcc_platform_code)
+    string(REPLACE
+        "#if defined(__SWITCH__)\nstatic int countAllowedCores"
+        "#if defined(__SWITCH__) && defined(__SWITCH2__)\nstatic int countAllowedCores"
+        _mcc_platform_code "${_mcc_platform_code}")
+    string(REPLACE
+        "#if defined(__SWITCH__)\n    applySwitchThreadHints(ctx->name);"
+        "#if defined(__SWITCH__) && defined(__SWITCH2__)\n    applySwitchThreadHints(ctx->name);"
+        _mcc_platform_code "${_mcc_platform_code}")
+    file(WRITE "${_mcc_platform_patched}" "${_mcc_platform_code}")
+    get_target_property(_mcc_sources moonlight-common-c SOURCES)
+    list(FILTER _mcc_sources EXCLUDE REGEX "PlatformStuff\\.c$")
+    list(APPEND _mcc_sources "${_mcc_platform_patched}")
+    set_target_properties(moonlight-common-c PROPERTIES SOURCES "${_mcc_sources}")
+    target_include_directories(moonlight-common-c PRIVATE "${_mcc_src_dir}/src")
+endif ()
+
 target_link_libraries(${PROJECT_NAME} PRIVATE
         borealis
         moonlight-common-c
